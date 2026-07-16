@@ -1,0 +1,23 @@
+# Pycord (py-cord): Discord library used for text chat and voice output.
+py-cord[voice]==2.8.0
+
+# Local LLM (Ollama) + offline text-to-speech (Jarvis speaks replies aloud via
+# Windows SAPI voices). comtypes drives SAPI directly; it is Windows-only, so
+# TTS quietly disables itself on other platforms.
+ollama>=0.3.0
+comtypes>=1.2.0
+
+python-dotenv>=1.0.0
+
+# Companion-app bridge: HTTP server inside the bot plus server-side
+# speech-to-text for uploaded voice clips (first run downloads the model).
+aiohttp>=3.9
+faster-whisper>=1.0
+
+# YouTube music playback. FFmpeg is also required as a separate executable.
+yt-dlp>=2024.12.13
+
+# NOTE: listening to a Discord voice channel is not supported - Discord's DAVE
+# end-to-end encryption blocks audio receive for Python bot libraries. The
+# davey / PyNaCl voice-receive stack was therefore removed. faster-whisper
+# above transcribes companion-app uploads, not Discord voice.

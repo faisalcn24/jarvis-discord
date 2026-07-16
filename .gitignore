@@ -1,0 +1,15 @@
+.env
+companion.ini
+build/
+dist/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.venv-companion/
+venv/
+.idea/
+.vscode/
+tools/
+*.log
+*.db

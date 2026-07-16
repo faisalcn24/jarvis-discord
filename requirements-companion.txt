@@ -1,0 +1,18 @@
+# Voice companion app dependencies (separate from the bot's requirements.txt).
+# Develop on Python 3.10-3.12; end users receive a packaged exe instead.
+
+sounddevice>=0.4.6
+numpy>=1.24
+
+# Local wake-word detection ("hey Jarvis"), ONNX backend on Windows.
+openwakeword>=0.6.0
+onnxruntime>=1.16
+
+requests>=2.31
+
+# System tray icon + drawn icon states.
+pystray>=0.19
+Pillow>=10
+
+# Windows SAPI text-to-speech (replies are spoken on this machine).
+comtypes>=1.2.0
