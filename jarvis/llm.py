@@ -11,12 +11,28 @@ _client = ollama.AsyncClient(host=config.OLLAMA_HOST)
 
 async def _chat(messages, **kwargs):
     """One chat call, bounded by LLM_TIMEOUT_SECONDS so a hung Ollama can't
-    leave the bot stuck with a typing indicator forever."""
+    leave the bot stuck with a typing indicator forever.
+
+    keep_alive=-1 keeps the model resident: Ollama's default unloads it after
+    5 idle minutes, which cost ~9 s of reload on every sporadic request."""
     response = await asyncio.wait_for(
-        _client.chat(model=config.OLLAMA_MODEL, messages=messages, **kwargs),
+        _client.chat(
+            model=config.OLLAMA_MODEL, messages=messages, keep_alive=-1, **kwargs
+        ),
         timeout=config.LLM_TIMEOUT_SECONDS,
     )
     return response["message"]["content"].strip()
+
+
+async def warmup(log):
+    """Pre-load the model at startup so the first request doesn't pay the
+    cold start. An empty messages list makes Ollama load without generating;
+    keep_alive=-1 then keeps it resident."""
+    try:
+        await _client.chat(model=config.OLLAMA_MODEL, messages=[], keep_alive=-1)
+        log.info("Ollama model '%s' loaded and kept resident.", config.OLLAMA_MODEL)
+    except Exception:
+        log.warning("Ollama warmup failed; the first request will load the model.")
 
 
 async def generate_reply(history, extra_context=None):

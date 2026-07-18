@@ -44,6 +44,17 @@ class StorageTests(unittest.TestCase):
         rid = storage.add_reminder(GUILD, CHANNEL, USER, "stretch", due)
         self.assertFalse(storage.complete_reminder(rid, 999))
 
+    def test_complete_all_reminders(self):
+        due = datetime.now(timezone.utc) + timedelta(hours=1)
+        storage.add_reminder(GUILD, CHANNEL, USER, "one", due)
+        storage.add_reminder(GUILD, CHANNEL, USER, "two", due)
+        other = storage.add_reminder(999, CHANNEL, USER, "other guild", due)
+
+        self.assertEqual(storage.complete_all_reminders(GUILD), 2)
+        self.assertEqual(storage.active_reminders(GUILD), [])
+        self.assertEqual(storage.complete_all_reminders(GUILD), 0)  # nothing left
+        self.assertEqual([r["id"] for r in storage.active_reminders(999)], [other])
+
     def test_due_reminders_and_delivery(self):
         past = datetime.now(timezone.utc) - timedelta(minutes=1)
         future = datetime.now(timezone.utc) + timedelta(hours=1)

@@ -26,7 +26,7 @@ from . import music
 from . import reminders
 from . import storage
 from . import tts
-from .llm import check_ollama, generate_reply
+from .llm import check_ollama, generate_reply, warmup as llm_warmup
 from .text_utils import chunk, parse_trigger, tts_sanitize
 
 logging.basicConfig(
@@ -227,6 +227,11 @@ async def handle_core(prompt, *, guild_id, channel_key, user_id, reminder_channe
         return reminders.format_list(rows)
 
     if intent == "complete_task":
+        if re.search(r"\b(all|every|everything)\b", prompt, re.IGNORECASE):
+            count = await asyncio.to_thread(storage.complete_all_reminders, guild_id)
+            if count:
+                return f"Cleared {count} reminder{'s' if count != 1 else ''}."
+            return "No active reminders."
         match = re.search(r"\d+", prompt)
         if match:
             number = int(match.group())
@@ -234,7 +239,8 @@ async def handle_core(prompt, *, guild_id, channel_key, user_id, reminder_channe
             if ok:
                 return f"Reminder #{number} completed."
         rows = await asyncio.to_thread(storage.active_reminders, guild_id)
-        return "Tell me which number, e.g. 'jarvis done 3'.\n" + reminders.format_list(rows)
+        return ("Tell me which number (e.g. 'jarvis done 3'), or say 'clear all'.\n"
+                + reminders.format_list(rows))
 
     if intent == "remember_fact":
         fact = _FACT_PREFIX_RE.sub("", prompt).strip() or prompt
@@ -313,6 +319,7 @@ async def on_ready():
 
     if not _started:
         _started = True
+        bot.loop.create_task(llm_warmup(log))
         bot.add_view(music.MusicControls())  # revive buttons from before a restart
         bot.loop.create_task(reminders.scheduler(bot))
         if config.BRIDGE_ENABLED:

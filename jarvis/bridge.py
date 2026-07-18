@@ -16,6 +16,7 @@ only through a tunnel such as Tailscale Funnel):
   speech-to-text) or multipart/form-data with a WAV file in field "audio".
 """
 
+import asyncio
 import logging
 import re
 from collections import namedtuple
@@ -23,7 +24,7 @@ from collections import namedtuple
 from aiohttp import web
 
 from . import config
-from .text_utils import chunk
+from .text_utils import chunk, humanize_timestamps
 
 log = logging.getLogger("jarvis.bridge")
 
@@ -131,12 +132,21 @@ def create_app(ask, post_log, tokens):
                 status=502,
             )
 
-        try:
-            await post_log(user.name, prompt, reply)
-        except Exception:
-            log.exception("Bridge log post to Discord failed")
+        # Fire-and-forget: the companion should hear the reply without
+        # waiting on the Discord round trip.
+        async def log_post():
+            try:
+                await post_log(user.name, prompt, reply)
+            except Exception:
+                log.exception("Bridge log post to Discord failed")
 
-        return web.json_response({"transcript": prompt, "reply": reply})
+        asyncio.get_running_loop().create_task(log_post())
+
+        # The Discord log keeps <t:...> markup (it renders there); the
+        # companion shows and speaks the reply, so it gets plain time text.
+        return web.json_response(
+            {"transcript": prompt, "reply": humanize_timestamps(reply)}
+        )
 
     async def transcribe_route(request):
         """Transcribe an authenticated clip without invoking the LLM."""
@@ -169,7 +179,6 @@ async def _transcribe_upload(request):
     Returns the transcript, or None if the field is missing. The audio bytes
     live only in this function - never written to disk.
     """
-    import asyncio
     import io
 
     from . import stt
@@ -229,3 +238,16 @@ async def start(bot):
         "Bridge listening on http://%s:%s for %d user(s).",
         config.BRIDGE_HOST, config.BRIDGE_PORT, len(tokens),
     )
+
+    # Preload the whisper model in the background so the first voice request
+    # doesn't pay the model load (and, on a fresh machine, the download).
+    from . import stt
+
+    async def warm_stt():
+        try:
+            await asyncio.to_thread(stt.warmup)
+            log.info("Whisper model preloaded.")
+        except Exception:
+            log.exception("Whisper preload failed; the first request will load it.")
+
+    asyncio.get_running_loop().create_task(warm_stt())

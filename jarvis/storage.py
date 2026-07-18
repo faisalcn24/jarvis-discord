@@ -108,6 +108,16 @@ def complete_reminder(reminder_id, guild_id):
         return cur.rowcount > 0
 
 
+def complete_all_reminders(guild_id):
+    """Mark every open reminder in a guild complete. Returns how many."""
+    with closing(_connect()) as conn, conn:
+        cur = conn.execute(
+            "UPDATE reminders SET completed = 1 WHERE guild_id IS ? AND completed = 0",
+            (guild_id,),
+        )
+        return cur.rowcount
+
+
 # --- Memories ---
 
 def _prune(conn):

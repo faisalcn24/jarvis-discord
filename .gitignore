@@ -13,3 +13,5 @@ venv/
 tools/
 *.log
 *.db
+CHANGELOG.md
+CLAUDE.md

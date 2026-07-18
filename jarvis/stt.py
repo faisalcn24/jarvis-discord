@@ -31,14 +31,26 @@ def _get_model():
     return _model
 
 
+def warmup():
+    """Load the whisper model ahead of the first request. Blocking; call via
+    asyncio.to_thread from async code."""
+    with _lock:
+        _get_model()
+
+
 def transcribe(wav_file):
     """Transcribe a WAV file-like object to text. Blocking; call via
     asyncio.to_thread from async code."""
     with _lock:
+        # beam_size=5 (the faster-whisper default) over greedy decoding:
+        # noticeably fewer misheard words on real mic audio, worth the extra
+        # decode time. condition_on_previous_text=False stops one misheard
+        # segment from steering the rest of a longer clip.
         segments, _info = _get_model().transcribe(
             wav_file,
-            beam_size=1,
+            beam_size=5,
             vad_filter=True,
+            condition_on_previous_text=False,
             language=config.BRIDGE_WHISPER_LANGUAGE,
         )
         return " ".join(segment.text.strip() for segment in segments).strip()

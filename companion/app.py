@@ -3,6 +3,8 @@
 States: off -> listening (wake-word detection) -> recording (utterance
 capture) -> thinking (upload + reply) -> listening. The tray thread drives
 set_listening()/shutdown() and renders state changes via the on_state hook.
+Wake and end-of-listening are chimed, and the exchange is shown on the
+translucent overlay window (tray toast when the overlay is unavailable).
 Toggling listening off closes the input stream entirely - the microphone is
 fully released, not just ignored.
 """
@@ -11,6 +13,7 @@ import logging
 import queue
 import threading
 import winsound
+from collections import deque
 
 import numpy as np
 
@@ -21,10 +24,28 @@ log = logging.getLogger("companion.app")
 
 CONNECTION_ERROR_LINE = "I couldn't reach Jarvis. Check the connection."
 
+# Wake detection fires ~0.2-0.5 s after "hey jarvis" ends, so someone speaking
+# in one breath has already started their command. Seed the recording with the
+# last ~0.5 s of listening audio; the bridge strips any wake-phrase residue.
+PRE_ROLL_FRAMES = 6
+
+
+def _chime_wake():
+    """Rising two-tone: Jarvis was called and the mic is recording."""
+    winsound.Beep(660, 110)
+    winsound.Beep(990, 110)
+
+
+def _chime_done():
+    """Falling two-tone: Jarvis stopped listening and is thinking."""
+    winsound.Beep(990, 110)
+    winsound.Beep(660, 110)
+
 
 class App:
-    def __init__(self, cfg, speaker=None, wake_factory=None):
+    def __init__(self, cfg, speaker=None, wake_factory=None, overlay=None):
         self.cfg = cfg
+        self._overlay = overlay
         self.state = "off"  # off | listening | recording | thinking
         self.on_state = lambda: None   # tray redraw hook
         self.notify = lambda text: None  # tray toast hook
@@ -47,6 +68,8 @@ class App:
     def shutdown(self):
         self._quit.set()
         self._enabled.clear()
+        if self._overlay:
+            self._overlay.shutdown()
 
     def _set_state(self, state):
         self.state = state
@@ -74,6 +97,7 @@ class App:
 
         self._set_state("listening")
         buffer = []
+        recent = deque(maxlen=PRE_ROLL_FRAMES)
         pointer = None
         try:
             while self._enabled.is_set() and not self._quit.is_set():
@@ -84,9 +108,12 @@ class App:
                 samples = np.frombuffer(frame, dtype=np.int16)
 
                 if self.state == "listening":
+                    recent.append(frame)
                     if self._wake.feed(samples):
-                        winsound.Beep(880, 150)  # audible "I'm recording" cue
-                        buffer = []
+                        _chime_wake()
+                        if self._overlay:
+                            self._overlay.wake()
+                        buffer = list(recent)  # words spoken during detection
                         pointer = Endpointer(
                             audio.FRAME_SECONDS,
                             self.cfg.silence_seconds,
@@ -105,14 +132,22 @@ class App:
 
     def _finish_utterance(self, buffer, frames):
         self._set_state("thinking")
+        _chime_done()
+        if self._overlay:
+            self._overlay.thinking()
         try:
             transcript, reply = client.ask_audio(self.cfg, audio.wav_bytes(buffer))
         except Exception:
             log.exception("Bridge request failed")
             transcript, reply = "", CONNECTION_ERROR_LINE
+        # Show the exchange before speaking (speak blocks this thread); the
+        # tray toast is only the fallback when the overlay could not start.
+        if self._overlay and self._overlay.available:
+            self._overlay.exchange(transcript or "(unclear)", reply)
+        else:
+            self.notify(f"You: {transcript or '(unclear)'}\nJarvis: {reply}")
         if self._speaker:
             self._speaker.speak(reply)
-        self.notify(f"You: {transcript or '(unclear)'}\nJarvis: {reply}")
 
         # Drop the frames captured while we were busy, then re-arm.
         while True:

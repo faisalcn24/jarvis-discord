@@ -4,8 +4,9 @@ Run: python -m unittest test_text_utils
 """
 
 import unittest
+from datetime import datetime, timezone
 
-from jarvis.text_utils import chunk, parse_trigger, tts_sanitize
+from jarvis.text_utils import chunk, humanize_timestamps, parse_trigger, tts_sanitize
 
 BOT_ID = 123456789
 
@@ -123,6 +124,53 @@ class TtsSanitizeTests(unittest.TestCase):
 
     def test_headers_and_quotes_stripped(self):
         self.assertEqual(tts_sanitize("## Title\n> quoted"), "Title\nquoted")
+
+    def test_discord_timestamp_spoken_as_relative_time(self):
+        now = int(datetime.now(timezone.utc).timestamp())
+        self.assertEqual(tts_sanitize(f"due <t:{now + 600}:R>"), "due in 10 minutes")
+
+
+class HumanizeTimestampsTests(unittest.TestCase):
+    NOW = datetime(2026, 7, 17, 12, 0, tzinfo=timezone.utc)
+
+    def stamp(self, offset_seconds):
+        return f"<t:{int(self.NOW.timestamp()) + offset_seconds}:R>"
+
+    def test_future_minutes_hours_days(self):
+        self.assertEqual(
+            humanize_timestamps(f"due {self.stamp(25 * 60)}", self.NOW),
+            "due in 25 minutes",
+        )
+        self.assertEqual(
+            humanize_timestamps(f"due {self.stamp(2 * 3600)}", self.NOW),
+            "due in 2 hours",
+        )
+        self.assertEqual(
+            humanize_timestamps(f"due {self.stamp(3 * 86400)}", self.NOW),
+            "due in 3 days",
+        )
+
+    def test_singular_unit(self):
+        self.assertEqual(
+            humanize_timestamps(self.stamp(60), self.NOW), "in 1 minute"
+        )
+
+    def test_past_and_imminent(self):
+        self.assertEqual(
+            humanize_timestamps(self.stamp(-90), self.NOW), "2 minutes ago"
+        )
+        self.assertEqual(
+            humanize_timestamps(self.stamp(30), self.NOW), "in under a minute"
+        )
+
+    def test_style_suffix_optional_and_text_untouched(self):
+        ts = int(self.NOW.timestamp()) + 300
+        self.assertEqual(
+            humanize_timestamps(f"a <t:{ts}> b <t:{ts}:F> c", self.NOW),
+            "a in 5 minutes b in 5 minutes c",
+        )
+        self.assertEqual(humanize_timestamps("no markup here", self.NOW),
+                         "no markup here")
 
 
 if __name__ == "__main__":
